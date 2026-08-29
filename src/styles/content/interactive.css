@@ -108,12 +108,13 @@
     }
 
     .modal {
-      @apply fixed inset-0 z-[1000] hidden box-border h-dvh w-screen overflow-hidden overscroll-contain border-0 bg-black/80 p-5 backdrop-blur-[20px];
+      @apply fixed inset-0 z-[1000] hidden box-border h-dvh w-screen overflow-hidden overscroll-contain border-0 bg-black/90 p-5 backdrop-blur-none;
       opacity: 0;
       transition:
-        opacity 0.2s ease,
-        overlay 0.2s allow-discrete,
-        display 0.2s allow-discrete;
+        opacity 0.25s cubic-bezier(0.32, 0.72, 0, 1),
+        overlay 0.25s allow-discrete,
+        display 0.25s allow-discrete;
+      will-change: opacity;
     }
 
     .modal:popover-open {
@@ -127,7 +128,7 @@
       }
 
       .modal:popover-open .modal__surface {
-        transform: scale(0.94);
+        transform: scale(0.96);
       }
     }
 
@@ -140,7 +141,8 @@
       max-width: calc(100vw - 40px);
       max-height: calc(100dvh - 40px);
       transform: scale(1);
-      transition: transform 0.2s ease;
+      transition: transform 0.25s cubic-bezier(0.32, 0.72, 0, 1);
+      will-change: transform;
     }
 
     @media (prefers-reduced-motion: reduce) {
