@@ -1,7 +1,7 @@
 import type { CheerioAPI } from 'cheerio'
 import type { IndexedStaticProxyOptions, MessageSelection } from '../types'
-import { escapeHtmlAttribute, normalizeUrlAttribute } from '../url'
-import { getImageLoading, getImageSrc, STYLE_URL_REGEX } from './utils'
+import { escapeHtmlAttribute, getProxiedUrl, normalizeUrlAttribute } from '../url'
+import { getImageLoading, STYLE_URL_REGEX } from './utils'
 
 export function getLinkPreview($: CheerioAPI, message: MessageSelection, options: IndexedStaticProxyOptions): string {
   const { staticProxy = '', index = 0 } = options
@@ -20,7 +20,7 @@ export function getLinkPreview($: CheerioAPI, message: MessageSelection, options
 
   const image = message.find('.link_preview_image')
   const previewUrl = image.attr('style')?.match(STYLE_URL_REGEX)?.[1]
-  const imageSrc = previewUrl ? getImageSrc(staticProxy, previewUrl, 640) : ''
+  const imageSrc = previewUrl ? getProxiedUrl(staticProxy, previewUrl) : ''
 
   image.replaceWith(
     `<img class="link_preview_image" alt="${safeTitle}" src="${imageSrc}" width="1200" height="630" loading="${loading}" decoding="async" />`,

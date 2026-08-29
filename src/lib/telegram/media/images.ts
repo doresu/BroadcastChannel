@@ -1,7 +1,7 @@
 import type { CheerioAPI } from 'cheerio'
 import type { MessageAssetOptions, MessageSelection } from '../types'
 import { escapeHtmlAttribute, getProxiedUrl } from '../url'
-import { getImageLoading, getImageSrc, inferImageDimensions, STYLE_URL_REGEX } from './utils'
+import { getImageLoading, inferImageDimensions, STYLE_URL_REGEX } from './utils'
 
 export function getImages($: CheerioAPI, message: MessageSelection, options: MessageAssetOptions): string {
   const { staticProxy = '', id = '', index = 0, title = '' } = options
@@ -20,12 +20,6 @@ export function getImages($: CheerioAPI, message: MessageSelection, options: Mes
 
     const popoverId = `modal-${id}-${photoIndex}`
     const { width, height } = inferImageDimensions($, photoNode)
-    const src = getImageSrc(staticProxy, imageUrl, 640)
-    const srcset = src.startsWith('/_vercel/image')
-      ? `${src} 640w, ${getImageSrc(staticProxy, imageUrl, 1280)} 1280w`
-      : ''
-    const srcsetAttr = srcset ? `srcset="${srcset}" sizes="(max-width: 768px) 100vw, 50vw"` : ''
-    const fetchPriority = index === 0 && photoIndex === 0 ? 'fetchpriority="high"' : ''
     fragments.push(`
       <button
         type="button"
@@ -34,7 +28,7 @@ export function getImages($: CheerioAPI, message: MessageSelection, options: Mes
         popovertargetaction="show"
         aria-label="${safePreviewLabel}"
       >
-        <img src="${src}" alt="${safeTitle}" width="${width}" height="${height}" loading="${loading}" decoding="async" ${srcsetAttr} ${fetchPriority} />
+        <img src="${getProxiedUrl(staticProxy, imageUrl)}" alt="${safeTitle}" width="${width}" height="${height}" loading="${loading}" decoding="async" />
       </button>
       <div class="modal" id="${popoverId}" popover="auto" aria-label="Image preview">
         <button
