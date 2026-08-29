@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { getMaybeProxiedSrcset, getMaybeProxiedUrl } from './utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { getImageLoading, getImageSrc, getMaybeProxiedSrcset, getMaybeProxiedUrl } from './utils'
 
 describe('media URL helpers', () => {
   it('proxies absolute media URLs and decodes their entities', () => {
@@ -42,5 +42,57 @@ describe('media URL helpers', () => {
   it('normalizes extra spaces around candidates and descriptors', () => {
     expect(getMaybeProxiedSrcset('/static/', '  https://cdn-telegram.org/a.webp   1x  ,  /images/b.webp   2x '))
       .toBe('/static/https://cdn-telegram.org/a.webp 1x, /images/b.webp 2x')
+  })
+})
+
+describe('getImageLoading', () => {
+  it('marks the first posts eager within the viewport budget', () => {
+    expect(getImageLoading(0)).toBe('eager')
+    expect(getImageLoading(1)).toBe('eager')
+    expect(getImageLoading(2)).toBe('eager')
+  })
+
+  it('lazily loads everything beyond the eager budget', () => {
+    expect(getImageLoading(3)).toBe('lazy')
+    expect(getImageLoading(10)).toBe('lazy')
+  })
+})
+
+describe('getImageSrc', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('serves images through the Vercel Image Optimization endpoint on Vercel', () => {
+    vi.stubEnv('VERCEL', '1')
+
+    expect(getImageSrc('/static/', 'https://cdn-telegram.org/a.webp', 640))
+      .toBe(`/_vercel/image?url=${encodeURIComponent('https://cdn-telegram.org/a.webp')}&w=640&q=75`)
+  })
+
+  it('normalizes protocol-relative URLs before hitting the optimizer', () => {
+    vi.stubEnv('VERCEL', '1')
+
+    expect(getImageSrc('/static/', '//telesco.pe/file/a.webp', 1280, 80))
+      .toBe(`/_vercel/image?url=${encodeURIComponent('https://telesco.pe/file/a.webp')}&w=1280&q=80`)
+  })
+
+  it('falls back to the static proxy for non-default whitelist hosts', () => {
+    vi.stubEnv('VERCEL', '1')
+
+    expect(getImageSrc('/static/', 'https://example.org/a.webp', 640))
+      .toBe('/static/https://example.org/a.webp')
+  })
+
+  it('falls back to the static proxy for invalid URLs', () => {
+    vi.stubEnv('VERCEL', '1')
+
+    expect(getImageSrc('/static/', 'not-a-url', 640))
+      .toBe('/static/not-a-url')
+  })
+
+  it('uses the static proxy when Vercel is unavailable', () => {
+    expect(getImageSrc('/static/', 'https://cdn-telegram.org/a.webp', 640))
+      .toBe('/static/https://cdn-telegram.org/a.webp')
   })
 })

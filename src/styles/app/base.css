@@ -90,3 +90,33 @@
     border-top: 1px dashed var(--border-color);
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes view-transition-fade-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes view-transition-fade-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+
+  ::view-transition-old(root) {
+    animation: view-transition-fade-out 0.15s ease both;
+  }
+
+  ::view-transition-new(root) {
+    animation: view-transition-fade-in 0.25s ease-out both;
+  }
+}

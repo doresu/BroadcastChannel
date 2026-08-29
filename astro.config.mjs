@@ -13,6 +13,22 @@ const providers = {
   vercel: vercel({
     isr: false,
     edgeMiddleware: false,
+    imageService: true,
+    imagesConfig: {
+      domains: [],
+      remotePatterns: [
+        { protocol: 'https', hostname: 't.me' },
+        { protocol: 'https', hostname: 'telegram.org' },
+        { protocol: 'https', hostname: 'telegram.me' },
+        { protocol: 'https', hostname: 'telegram.dog' },
+        { protocol: 'https', hostname: 'cdn-telegram.org' },
+        { protocol: 'https', hostname: 'telesco.pe' },
+        { protocol: 'https', hostname: 'yandex.ru' },
+      ],
+      sizes: [640, 750, 1080, 1280, 1920],
+      formats: ['image/avif', 'image/webp'],
+      minimumCacheTTL: 604800,
+    },
   }),
   cloudflare_workers: cloudflare(),
   netlify: netlify({

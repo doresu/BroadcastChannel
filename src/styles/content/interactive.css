@@ -109,10 +109,26 @@
 
     .modal {
       @apply fixed inset-0 z-[1000] hidden box-border h-dvh w-screen overflow-hidden overscroll-contain border-0 bg-black/80 p-5 backdrop-blur-[20px];
+      opacity: 0;
+      transition:
+        opacity 0.2s ease,
+        overlay 0.2s allow-discrete,
+        display 0.2s allow-discrete;
     }
 
     .modal:popover-open {
       @apply grid place-items-center;
+      opacity: 1;
+    }
+
+    @starting-style {
+      .modal:popover-open {
+        opacity: 0;
+      }
+
+      .modal:popover-open .modal__surface {
+        transform: scale(0.94);
+      }
     }
 
     .modal__backdrop {
@@ -123,6 +139,19 @@
       @apply relative z-10 m-0 flex w-auto items-center justify-center overflow-hidden box-border px-6 pb-6 pt-12;
       max-width: calc(100vw - 40px);
       max-height: calc(100dvh - 40px);
+      transform: scale(1);
+      transition: transform 0.2s ease;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .modal,
+      .modal__surface {
+        transition: none;
+      }
+
+      .modal__surface {
+        transform: none;
+      }
     }
 
     .modal__close {

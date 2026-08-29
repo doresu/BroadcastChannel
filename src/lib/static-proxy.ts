@@ -1,6 +1,6 @@
 import { getTargetWhitelist } from './env'
 
-const DEFAULT_TARGET_WHITELIST = [
+export const DEFAULT_TARGET_WHITELIST = [
   't.me',
   'telegram.org',
   'telegram.me',
@@ -45,6 +45,35 @@ function getForwardedRequestHeaders(request: Request): Headers {
   return headers
 }
 
+const MAX_REDIRECTS = 5
+const FETCH_TIMEOUT_MS = 8000
+
+function withTimeout(ms: number): { signal: AbortSignal, clear: () => void } {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), ms)
+
+  return {
+    signal: controller.signal,
+    clear: () => clearTimeout(timer),
+  }
+}
+
+function resolveRedirectTarget(response: Response, base: URL): URL | null {
+  const location = response.headers.get('location')
+
+  if (!location) {
+    return null
+  }
+
+  try {
+    const normalized = location.startsWith('//') ? `https:${location}` : location
+    return new URL(normalized, base)
+  }
+  catch {
+    return null
+  }
+}
+
 export async function createStaticProxyResponse(request: Request, rawTarget: string): Promise<Response> {
   let target: URL
 
@@ -55,20 +84,45 @@ export async function createStaticProxyResponse(request: Request, rawTarget: str
     return new Response('Invalid proxy target', { status: 400 })
   }
 
-  if (!isStaticProxyWhitelisted(target)) {
-    return new Response('Proxy target not allowed', { status: 403 })
+  for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
+    // Re-validate on every hop: an upstream redirect must not escape the whitelist (SSRF guard).
+    if (!isStaticProxyWhitelisted(target)) {
+      return new Response('Proxy target not allowed', { status: 403 })
+    }
+
+    let response: Response
+
+    try {
+      const { signal, clear } = withTimeout(FETCH_TIMEOUT_MS)
+      try {
+        response = await fetch(target.toString(), {
+          headers: getForwardedRequestHeaders(request),
+          redirect: 'manual',
+          signal,
+        })
+      }
+      finally {
+        clear()
+      }
+    }
+    catch {
+      return new Response('Upstream fetch failed', { status: 502 })
+    }
+
+    const isRedirect = response.status >= 300 && response.status < 400
+    const nextTarget = isRedirect ? resolveRedirectTarget(response, target) : null
+
+    if (!nextTarget) {
+      return new Response(response.body, response)
+    }
+
+    if (redirects === MAX_REDIRECTS) {
+      return new Response('Too many redirects', { status: 502 })
+    }
+
+    // Consume the redirect response body before moving on to the next hop.
+    target = nextTarget
   }
 
-  let response: Response
-
-  try {
-    response = await fetch(target.toString(), {
-      headers: getForwardedRequestHeaders(request),
-    })
-  }
-  catch {
-    return new Response('Upstream fetch failed', { status: 502 })
-  }
-
-  return new Response(response.body, response)
+  return new Response('Too many redirects', { status: 502 })
 }

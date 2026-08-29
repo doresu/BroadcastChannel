@@ -1,6 +1,7 @@
 ---
 import '../styles/app.css'
 import { SEO } from 'astro-seo'
+import { ClientRouter } from 'astro:transitions'
 import BackToTop from '../components/BackToTop.astro'
 import SiteHeader from '../components/SiteHeader.astro'
 import SiteNavigation from '../components/SiteNavigation.astro'
@@ -47,6 +48,7 @@ const skipLinkText = 'Skip to main content'
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#ffffff" />
     <link rel="alternate" type="application/rss+xml" title={`${RSS_PREFIX}${channel?.title}`} href={RSS_URL} />
+    <ClientRouter />
     <SEO
       titleTemplate={hasCustomTitle ? `%s | ${siteTitle}` : undefined}
       titleDefault={siteTitle || seoParams.description}

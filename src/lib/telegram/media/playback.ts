@@ -13,7 +13,7 @@ export function getVideo($: CheerioAPI, message: MessageSelection, options: Inde
 
   video
     .attr('controls', '')
-    .attr('preload', index > 15 ? 'metadata' : 'auto')
+    .attr('preload', index > 2 ? 'metadata' : 'auto')
     .attr('playsinline', '')
     .attr('webkit-playsinline', '')
 
@@ -26,7 +26,7 @@ export function getVideo($: CheerioAPI, message: MessageSelection, options: Inde
 
   roundVideo
     .attr('controls', '')
-    .attr('preload', index > 15 ? 'metadata' : 'auto')
+    .attr('preload', index > 2 ? 'metadata' : 'auto')
     .attr('playsinline', '')
     .attr('webkit-playsinline', '')
 
