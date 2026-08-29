@@ -38,8 +38,8 @@ describe('bear CSS contract', () => {
   it('keeps the twelve Bear variables at their contract values', () => {
     const variables = {
       '--width': '800px',
-      '--font-main': 'Verdana, sans-serif',
-      '--font-secondary': 'Verdana, sans-serif',
+      '--font-main': 'system-ui, -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, \'Helvetica Neue\', Arial, sans-serif',
+      '--font-secondary': 'system-ui, -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, \'Helvetica Neue\', Arial, sans-serif',
       '--font-scale': '1em',
       '--background-color': '#fff',
       '--heading-color': '#222',
@@ -52,7 +52,7 @@ describe('bear CSS contract', () => {
     }
 
     for (const [name, value] of Object.entries(variables)) {
-      expect(theme).toContain(`${name}: ${value};`)
+      expect(compact(theme)).toContain(`${name}: ${value};`)
     }
   })
 

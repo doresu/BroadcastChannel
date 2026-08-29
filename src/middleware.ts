@@ -44,6 +44,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (!response.bodyUsed) {
     if (isHtmlResponse(response)) {
       response.headers.set('Speculation-Rules', '"/rules/prefetch.json"')
+      response.headers.set('X-Content-Type-Options', 'nosniff')
+      response.headers.set('X-Frame-Options', 'SAMEORIGIN')
+      response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
     }
 
     if (shouldApplyDefaultCache(response)) {

@@ -113,7 +113,11 @@ export async function createStaticProxyResponse(request: Request, rawTarget: str
     const nextTarget = isRedirect ? resolveRedirectTarget(response, target) : null
 
     if (!nextTarget) {
-      return new Response(response.body, response)
+      const finalResponse = new Response(response.body, response)
+      if (response.status === 200) {
+        finalResponse.headers.set('Cache-Control', 'public, max-age=2592000, immutable')
+      }
+      return finalResponse
     }
 
     if (redirects === MAX_REDIRECTS) {
