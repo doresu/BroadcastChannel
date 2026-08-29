@@ -21,9 +21,10 @@ export function getLinkPreview($: CheerioAPI, message: MessageSelection, options
   const image = message.find('.link_preview_image')
   const previewUrl = image.attr('style')?.match(STYLE_URL_REGEX)?.[1]
   const imageSrc = previewUrl ? getProxiedUrl(staticProxy, previewUrl) : ''
+  const fetchPriority = index === 0 ? ' fetchpriority="high"' : ''
 
   image.replaceWith(
-    `<img class="link_preview_image" alt="${safeTitle}" src="${imageSrc}" width="1200" height="630" loading="${loading}" decoding="async" />`,
+    `<img class="link_preview_image" alt="${safeTitle}" src="${imageSrc}" width="1200" height="630" loading="${loading}" decoding="async"${fetchPriority} />`,
   )
 
   return $.html(link)

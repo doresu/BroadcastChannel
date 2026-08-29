@@ -20,6 +20,7 @@ export function getImages($: CheerioAPI, message: MessageSelection, options: Mes
 
     const popoverId = `modal-${id}-${photoIndex}`
     const { width, height } = inferImageDimensions($, photoNode)
+    const fetchPriority = index === 0 && photoIndex === 0 ? ' fetchpriority="high"' : ''
     fragments.push(`
       <button
         type="button"
@@ -28,7 +29,7 @@ export function getImages($: CheerioAPI, message: MessageSelection, options: Mes
         popovertargetaction="show"
         aria-label="${safePreviewLabel}"
       >
-        <img src="${getProxiedUrl(staticProxy, imageUrl)}" alt="${safeTitle}" width="${width}" height="${height}" loading="${loading}" decoding="async" />
+        <img src="${getProxiedUrl(staticProxy, imageUrl)}" alt="${safeTitle}" width="${width}" height="${height}" loading="${loading}" decoding="async"${fetchPriority} />
       </button>
       <div class="modal" id="${popoverId}" popover="auto" aria-label="Image preview">
         <button
