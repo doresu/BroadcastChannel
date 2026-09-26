@@ -15,6 +15,7 @@ const FORWARDED_REQUEST_HEADERS = new Set([
   'accept-language',
   'if-modified-since',
   'if-none-match',
+  'if-range',
   'range',
   'user-agent',
 ])
@@ -114,9 +115,19 @@ export async function createStaticProxyResponse(request: Request, rawTarget: str
 
     if (!nextTarget) {
       const finalResponse = new Response(response.body, response)
+
+      // Advertise byte-range support so media players stream video/audio in
+      // segments (206 Partial Content) instead of downloading the whole file.
+      // A full-download of a long video is the #1 driver of Vercel Fast Data
+      // (bandwidth) overage on this project.
+      if (!finalResponse.headers.has('Accept-Ranges')) {
+        finalResponse.headers.set('Accept-Ranges', 'bytes')
+      }
+
       if (response.status === 200) {
         finalResponse.headers.set('Cache-Control', 'public, max-age=2592000, immutable')
       }
+
       return finalResponse
     }
 

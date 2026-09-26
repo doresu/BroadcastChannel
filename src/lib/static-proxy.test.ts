@@ -145,6 +145,41 @@ describe('createStaticProxyResponse redirect handling', () => {
     expect(fetchMock).toHaveBeenCalledTimes(6) // initial fetch + 5 redirects
   })
 
+  it('advertises Accept-Ranges: bytes so media can stream in ranges', async () => {
+    stubFetch(() => new Response('partial body', {
+      status: 206,
+      headers: { 'content-range': 'bytes 0-11/100', 'content-length': '12' },
+    }))
+
+    const response = await createStaticProxyResponse(request, 'https://cdn-telegram.org/video.mp4')
+
+    expect(response.status).toBe(206)
+    expect(response.headers.get('Accept-Ranges')).toBe('bytes')
+    // 206 partial responses must not be pinned with the immutable long cache,
+    // otherwise a future full 200 would conflict with partial segments at the edge.
+    expect(response.headers.get('Cache-Control')).toBeNull()
+  })
+
+  it('streams a range request through Range segments', async () => {
+    const fetchMock = stubFetch(() => new Response('partial body', {
+      status: 206,
+      headers: { 'content-range': 'bytes 500-511/5120' },
+    }))
+
+    const ranged = new Request('https://example.com/static/video.mp4', {
+      headers: { range: 'bytes=500-511' },
+    })
+
+    const response = await createStaticProxyResponse(ranged, 'https://cdn-telegram.org/video.mp4')
+
+    expect(response.status).toBe(206)
+    expect(response.headers.get('content-range')).toBe('bytes 500-511/5120')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    // The Range header must be forwarded upstream so Telegram CDN returns 206.
+    const forwarded = fetchMock.mock.calls[0]?.[1] as { headers: Headers } | undefined
+    expect(forwarded?.headers.get('range')).toBe('bytes=500-511')
+  })
+
   it('rejects an invalid initial target', async () => {
     const fetchMock = stubFetch(() => {
       throw new Error('should not fetch')
