@@ -3,7 +3,7 @@ import type { IndexedStaticProxyOptions, MessageSelection, StaticProxyOptions } 
 import { getProxiedUrl } from '../url'
 
 export function getVideo($: CheerioAPI, message: MessageSelection, options: IndexedStaticProxyOptions): string {
-  const { staticProxy = '', index = 0 } = options
+  const { staticProxy = '' } = options
   const video = message.find('.tgme_widget_message_video_wrap video')
   const videoSrc = video.attr('src')
 
@@ -13,7 +13,10 @@ export function getVideo($: CheerioAPI, message: MessageSelection, options: Inde
 
   video
     .attr('controls', '')
-    .attr('preload', index > 2 ? 'metadata' : 'auto')
+    // `metadata` for every video, never `auto`: Telegram already ships an inline
+    // `video_thumb` background image, so a proactive fetch only bought a head
+    // start while dragging whole 10 MB+ files through the proxy on every visit.
+    .attr('preload', 'metadata')
     .attr('playsinline', '')
     .attr('webkit-playsinline', '')
 
@@ -26,7 +29,7 @@ export function getVideo($: CheerioAPI, message: MessageSelection, options: Inde
 
   roundVideo
     .attr('controls', '')
-    .attr('preload', index > 2 ? 'metadata' : 'auto')
+    .attr('preload', 'metadata')
     .attr('playsinline', '')
     .attr('webkit-playsinline', '')
 

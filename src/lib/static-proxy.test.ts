@@ -180,6 +180,55 @@ describe('createStaticProxyResponse redirect handling', () => {
     expect(forwarded?.headers.get('range')).toBe('bytes=500-511')
   })
 
+  it('forwards HEAD so metadata probes do not download the body', async () => {
+    const fetchMock = stubFetch(() => new Response(null, {
+      status: 200,
+      headers: { 'content-length': '10096662' },
+    }))
+
+    const head = new Request('https://example.com/static/video.mp4', { method: 'HEAD' })
+    const response = await createStaticProxyResponse(head, 'https://cdn-telegram.org/video.mp4')
+
+    expect(response.status).toBe(200)
+    // Without a forwarded method the request would default to an upstream GET,
+    // pulling a full video through the edge just to read its headers.
+    const forwarded = fetchMock.mock.calls[0]?.[1] as { method?: string } | undefined
+    expect(forwarded?.method).toBe('HEAD')
+  })
+
+  it('rejects write methods instead of turning them into upstream GETs', async () => {
+    const fetchMock = stubFetch(() => new Response('unused body', { status: 200 }))
+
+    const posted = new Request('https://example.com/static/video.mp4', { method: 'POST' })
+    const response = await createStaticProxyResponse(posted, 'https://cdn-telegram.org/video.mp4')
+
+    expect(response.status).toBe(405)
+    expect(response.headers.get('allow')).toBe('GET, HEAD')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('does not invent range support for an upstream that never proved it', async () => {
+    stubFetch(() => new Response('{"ok":true}', {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    }))
+
+    const response = await createStaticProxyResponse(request, 'https://cdn-telegram.org/anything')
+
+    expect(response.headers.get('accept-ranges')).toBeNull()
+  })
+
+  it('keeps the upstream Accept-Ranges value instead of overwriting it', async () => {
+    stubFetch(() => new Response('no ranges here', {
+      status: 200,
+      headers: { 'accept-ranges': 'none' },
+    }))
+
+    const response = await createStaticProxyResponse(request, 'https://cdn-telegram.org/a.png')
+
+    expect(response.headers.get('accept-ranges')).toBe('none')
+  })
+
   it('rejects an invalid initial target', async () => {
     const fetchMock = stubFetch(() => {
       throw new Error('should not fetch')

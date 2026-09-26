@@ -38,6 +38,7 @@
 - Telegram fetching/parsing belongs in `src/lib/telegram/**`; request caching uses `ocache` with 5 min max age, SWR enabled, and 1 hour stale max age.
 - Shared env helpers are in `src/lib/env.ts`; runtime `process.env` wins over build-time `import.meta.env`, and they do not read `Astro.locals.runtime.env`.
 - Static proxy logic is shared in `src/lib/static-proxy.ts`; both Astro route `src/pages/static/[...url].ts` and Vercel Edge Function `api/static/index.ts` use it, with `/static/:path*` rewritten by `vercel.json`.
+- The static proxy forwards only `GET`/`HEAD` (any other method gets `405`), and `Accept-Ranges: bytes` is synthesized only when the upstream proved range support with `Content-Range`; never advertise range support that has not been verified.
 - Do not broaden the static proxy target whitelist unless the task explicitly changes the security model.
 - Keep shared domain interfaces in `src/types.ts`; there are no TS path aliases, so use relative imports.
 
