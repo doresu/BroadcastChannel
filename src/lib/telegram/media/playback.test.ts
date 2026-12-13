@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { getVideo } from './playback'
 
 describe('video renderer', () => {
-  it('defers every video with preload=metadata instead of auto', () => {
+  it('defers every video with preload=none and attaches proxied poster thumbnail', () => {
     const $ = load(`
       <div class="message">
         <div class="tgme_widget_message_video_wrap">
@@ -16,16 +16,16 @@ describe('video renderer', () => {
       </div>
     `)
 
-    // index 0 previously meant `auto`; every video is `metadata` now.
     const rendered = load(getVideo($, $('.message'), { staticProxy: '/static/', index: 0 }))
     const videos = rendered('video')
 
     expect(videos).toHaveLength(2)
     expect(videos.eq(0).attr('src')).toBe('/static/https://cdn-telegram.org/video.mp4')
+    expect(videos.eq(0).attr('poster')).toBe('/static/https://cdn-telegram.org/thumb.webp')
     expect(videos.eq(1).attr('src')).toBe('/static/https://cdn-telegram.org/round.mp4')
 
     videos.each((_, element) => {
-      expect(rendered(element).attr('preload')).toBe('metadata')
+      expect(rendered(element).attr('preload')).toBe('none')
       // Boolean attributes survive re-parsing, so assert presence, not the value.
       expect(rendered(element).attr('controls')).toBeDefined()
       expect(rendered(element).attr('playsinline')).toBeDefined()

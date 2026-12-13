@@ -46,6 +46,9 @@ const adapterProvider = adapterAliases[requestedProvider] || requestedProvider
 // https://astro.build/config
 export default defineConfig({
   output: 'server',
+  build: {
+    inlineStylesheets: 'always',
+  },
   adapter: providers[adapterProvider] || providers.node,
   integrations: [
     astroIcon(),
