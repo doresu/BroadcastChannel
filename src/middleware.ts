@@ -1,4 +1,5 @@
 import { defineMiddleware } from 'astro:middleware'
+import { runWithCfContext } from './lib/cf-context'
 
 function getEncodedTagSearchQuery(pathname: string): string {
   if (!pathname.startsWith('/search/%23')) {
@@ -37,9 +38,11 @@ export const onRequest = defineMiddleware(async (context, next) => {
     context.locals.RSS_PREFIX = `${tag} | `
   }
 
-  const response = legacyTagSearch
-    ? await context.rewrite(`/search/result?q=${encodeURIComponent(legacyTagSearch)}`)
-    : await next()
+  const response = await runWithCfContext(context.locals.cfContext, () => (
+    legacyTagSearch
+      ? context.rewrite(`/search/result?q=${encodeURIComponent(legacyTagSearch)}`)
+      : next()
+  ))
 
   if (!response.bodyUsed) {
     if (isHtmlResponse(response)) {
@@ -50,7 +53,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     }
 
     if (shouldApplyDefaultCache(response)) {
-      response.headers.set('Cache-Control', 'public, max-age=300, s-maxage=300')
+      response.headers.set('Cache-Control', 'public, max-age=300, s-maxage=300, stale-while-revalidate=3600')
     }
   }
   return response

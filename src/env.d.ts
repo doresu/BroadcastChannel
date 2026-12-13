@@ -6,6 +6,9 @@ declare namespace App {
     SITE_URL: string
     RSS_URL: string
     RSS_PREFIX: string
+    cfContext?: {
+      waitUntil: (promise: Promise<unknown>) => void
+    }
   }
 }
 

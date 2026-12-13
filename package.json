@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "deploy:cf": "SERVER_ADAPTER=cloudflare_workers pnpm build && pnpm exec wrangler deploy",
     "postinstall": "test -d .git && simple-git-hooks || true"
   },
   "devDependencies": {

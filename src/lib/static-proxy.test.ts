@@ -1,5 +1,6 @@
+import type { CfCacheLike, R2BucketLike } from './cloudflare'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createStaticProxyResponse, isStaticProxyWhitelisted, resolveStaticProxyTarget } from './static-proxy'
+import { buildR2MediaKey, createStaticProxyResponse, isStaticProxyWhitelisted, MAX_R2_IMAGE_BYTES, resolveStaticProxyTarget } from './static-proxy'
 
 describe('static proxy target handling', () => {
   afterEach(() => {
@@ -238,5 +239,169 @@ describe('createStaticProxyResponse redirect handling', () => {
 
     expect(response.status).toBe(400)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('createStaticProxyResponse edge cache and R2 persistence', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+
+  function createMemoryCache(): { cache: CfCacheLike, store: Map<string, Response>, match: ReturnType<typeof vi.fn>, put: ReturnType<typeof vi.fn> } {
+    const store = new Map<string, Response>()
+    const match = vi.fn(async (req: Request | string) => {
+      const key = typeof req === 'string' ? req : req.url
+      return store.get(key)?.clone()
+    })
+    const put = vi.fn(async (req: Request | string, res: Response) => {
+      const key = typeof req === 'string' ? req : req.url
+      store.set(key, res.clone())
+    })
+    return { cache: { match, put }, store, match, put }
+  }
+
+  function createMemoryR2(): {
+    bucket: R2BucketLike
+    get: ReturnType<typeof vi.fn>
+    put: ReturnType<typeof vi.fn>
+    objects: Map<string, { body: ArrayBuffer, contentType?: string }>
+  } {
+    const objects = new Map<string, { body: ArrayBuffer, contentType?: string }>()
+    const get = vi.fn(async (key: string) => {
+      const entry = objects.get(key)
+      if (!entry) {
+        return null
+      }
+
+      return {
+        body: new Response(entry.body).body,
+        size: entry.body.byteLength,
+        httpEtag: '"r2-etag"',
+        httpMetadata: { contentType: entry.contentType },
+        writeHttpMetadata(headers: Headers) {
+          if (entry.contentType) {
+            headers.set('Content-Type', entry.contentType)
+          }
+        },
+      }
+    })
+    const put = vi.fn(async (key: string, value: ReadableStream | ArrayBuffer | ArrayBufferView | string | Blob, options?: { httpMetadata?: { contentType?: string } }) => {
+      const body = value instanceof ArrayBuffer ? value : await new Response(value as BodyInit).arrayBuffer()
+      objects.set(key, { body, contentType: options?.httpMetadata?.contentType })
+    })
+    return { bucket: { get, put }, get, put, objects }
+  }
+
+  it('returns edge-cached response without hitting R2 or upstream', async () => {
+    const { cache, store } = createMemoryCache()
+    const { bucket, get } = createMemoryR2()
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const req = new Request('https://p.bigbig.vip/static/https://cdn-telegram.org/photo.jpg')
+    store.set(req.url, new Response('edge-hit', { status: 200, headers: { 'content-type': 'image/jpeg' } }))
+
+    const response = await createStaticProxyResponse(req, 'https://cdn-telegram.org/photo.jpg', {
+      cache,
+      r2Bucket: bucket,
+    })
+
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe('edge-hit')
+    expect(get).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('serves image from R2 on edge cache miss and backfills edge cache', async () => {
+    const { cache, put: cachePut } = createMemoryCache()
+    const { bucket, objects } = createMemoryR2()
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const target = 'https://cdn-telegram.org/photo.jpg'
+    const key = await buildR2MediaKey(new URL(target))
+    objects.set(key, { body: new TextEncoder().encode('r2-image-bytes').buffer, contentType: 'image/jpeg' })
+
+    const backgroundTasks: Promise<unknown>[] = []
+    const req = new Request(`https://p.bigbig.vip/static/${target}`)
+    const response = await createStaticProxyResponse(req, target, {
+      cache,
+      r2Bucket: bucket,
+      waitUntil: task => backgroundTasks.push(task),
+    })
+
+    await Promise.all(backgroundTasks)
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('X-Media-Cache')).toBe('R2')
+    expect(response.headers.get('Content-Type')).toBe('image/jpeg')
+    expect(await response.text()).toBe('r2-image-bytes')
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(cachePut).toHaveBeenCalledTimes(1)
+  })
+
+  it('persists upstream images to R2 and edge cache on cache miss', async () => {
+    const { cache, put: cachePut } = createMemoryCache()
+    const { bucket, put: r2Put } = createMemoryR2()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('fresh-image', {
+      status: 200,
+      headers: { 'content-type': 'image/webp', 'content-length': '11' },
+    })))
+
+    const backgroundTasks: Promise<unknown>[] = []
+    const target = 'https://cdn-telegram.org/new.webp'
+    const req = new Request(`https://p.bigbig.vip/static/${target}`)
+    const response = await createStaticProxyResponse(req, target, {
+      cache,
+      r2Bucket: bucket,
+      waitUntil: task => backgroundTasks.push(task),
+    })
+
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe('fresh-image')
+
+    await Promise.all(backgroundTasks)
+    expect(r2Put).toHaveBeenCalledTimes(1)
+    expect(cachePut).toHaveBeenCalledTimes(1)
+  })
+
+  it('never writes videos or oversized images to R2', async () => {
+    const { cache, put: cachePut } = createMemoryCache()
+    const { bucket, put: r2Put } = createMemoryR2()
+
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('.mp4')) {
+        return new Response('video-bytes', {
+          status: 200,
+          headers: { 'content-type': 'video/mp4', 'content-length': '11' },
+        })
+      }
+
+      return new Response('huge-image', {
+        status: 200,
+        headers: { 'content-type': 'image/png', 'content-length': String(MAX_R2_IMAGE_BYTES + 1) },
+      })
+    }))
+
+    const backgroundTasks: Promise<unknown>[] = []
+    const videoRes = await createStaticProxyResponse(
+      new Request('https://p.bigbig.vip/static/https://cdn-telegram.org/clip.mp4'),
+      'https://cdn-telegram.org/clip.mp4',
+      { cache, r2Bucket: bucket, waitUntil: task => backgroundTasks.push(task) },
+    )
+    expect(videoRes.status).toBe(200)
+
+    const hugeImgRes = await createStaticProxyResponse(
+      new Request('https://p.bigbig.vip/static/https://cdn-telegram.org/huge.png'),
+      'https://cdn-telegram.org/huge.png',
+      { cache, r2Bucket: bucket, waitUntil: task => backgroundTasks.push(task) },
+    )
+    expect(hugeImgRes.status).toBe(200)
+
+    await Promise.all(backgroundTasks)
+    expect(r2Put).not.toHaveBeenCalled()
+    // Video is skipped from edge cache, while the >10MB image (<25MB) is still eligible for edge cache.
+    expect(cachePut).toHaveBeenCalledTimes(1)
   })
 })
