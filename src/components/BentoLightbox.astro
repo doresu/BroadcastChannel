@@ -1,0 +1,549 @@
+<dialog id="bento-lightbox" class="bento-lightbox" aria-label="Image preview" data-single="true">
+  <div class="bento-lightbox__stage">
+    <button type="button" class="bento-lightbox__close" aria-label="Close image preview"> &times; </button>
+
+    <button type="button" class="bento-lightbox__nav bento-lightbox__nav--prev" aria-label="Previous image">
+      <svg
+        viewBox="0 0 24 24"
+        width="22"
+        height="22"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <polyline points="15 18 9 12 15 6"></polyline>
+      </svg>
+    </button>
+
+    <figure class="bento-lightbox__figure">
+      <img class="bento-lightbox__img" src="" alt="" decoding="async" />
+    </figure>
+
+    <button type="button" class="bento-lightbox__nav bento-lightbox__nav--next" aria-label="Next image">
+      <svg
+        viewBox="0 0 24 24"
+        width="22"
+        height="22"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <polyline points="9 18 15 12 9 6"></polyline>
+      </svg>
+    </button>
+
+    <div class="bento-lightbox__dock" aria-label="Current post images">
+      <span class="bento-lightbox__counter" aria-live="polite"></span>
+      <div class="bento-lightbox__thumbs" role="list"></div>
+    </div>
+  </div>
+</dialog>
+
+<script>
+  import type { LightboxImageItem } from '../lib/lightbox'
+  import { collectContainerImages, getAdjacentLightboxIndices, wrapLightboxIndex } from '../lib/lightbox'
+
+  interface LightboxState {
+    items: LightboxImageItem[]
+    index: number
+    touchStartX: number | null
+    touchStartY: number | null
+    touchIgnored: boolean
+  }
+
+  const state: LightboxState = {
+    items: [],
+    index: 0,
+    touchStartX: null,
+    touchStartY: null,
+    touchIgnored: false,
+  }
+
+  function getDialog(): HTMLDialogElement | null {
+    const element = document.getElementById('bento-lightbox')
+    return element instanceof HTMLDialogElement ? element : null
+  }
+
+  function renderCurrentImage(dialog: HTMLDialogElement): void {
+    const current = state.items[state.index]
+    if (!current) {
+      return
+    }
+
+    const mainImg = dialog.querySelector('.bento-lightbox__img')
+    if (mainImg instanceof HTMLImageElement) {
+      mainImg.src = current.src
+      mainImg.alt = current.alt
+    }
+
+    const counter = dialog.querySelector('.bento-lightbox__counter')
+    if (counter) {
+      counter.textContent = `${state.index + 1} / ${state.items.length}`
+    }
+
+    const thumbs = dialog.querySelectorAll('.bento-lightbox__thumb')
+    thumbs.forEach((thumb, idx) => {
+      const active = idx === state.index
+      thumb.classList.toggle('is-active', active)
+      if (active) {
+        thumb.setAttribute('aria-current', 'true')
+        thumb.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
+        return
+      }
+      thumb.removeAttribute('aria-current')
+    })
+
+    for (const adjacentIndex of getAdjacentLightboxIndices(state.index, state.items.length)) {
+      const adjacentItem = state.items[adjacentIndex]
+      if (adjacentItem) {
+        const preloader = new Image()
+        preloader.src = adjacentItem.src
+      }
+    }
+  }
+
+  function buildThumbnails(dialog: HTMLDialogElement): void {
+    const strip = dialog.querySelector('.bento-lightbox__thumbs')
+    if (!strip) {
+      return
+    }
+
+    strip.textContent = ''
+    const fragment = document.createDocumentFragment()
+
+    state.items.forEach((item, idx) => {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'bento-lightbox__thumb'
+      btn.dataset.index = String(idx)
+      btn.setAttribute('role', 'listitem')
+      btn.setAttribute('aria-label', `Image ${idx + 1} of ${state.items.length}`)
+
+      const thumbImg = document.createElement('img')
+      thumbImg.src = item.src
+      thumbImg.alt = ''
+      thumbImg.loading = 'eager'
+      thumbImg.decoding = 'async'
+
+      btn.appendChild(thumbImg)
+      fragment.appendChild(btn)
+    })
+
+    strip.appendChild(fragment)
+  }
+
+  function stepLightbox(delta: number): void {
+    const dialog = getDialog()
+    if (!dialog?.open || state.items.length <= 1) {
+      return
+    }
+
+    state.index = wrapLightboxIndex(state.index + delta, state.items.length)
+    renderCurrentImage(dialog)
+  }
+
+  function jumpToIndex(nextIndex: number): void {
+    const dialog = getDialog()
+    if (!dialog?.open || state.items.length === 0) {
+      return
+    }
+
+    state.index = wrapLightboxIndex(nextIndex, state.items.length)
+    renderCurrentImage(dialog)
+  }
+
+  const globalState = globalThis as typeof globalThis & { __bentoLightboxBound?: boolean }
+
+  if (!globalState.__bentoLightboxBound) {
+    globalState.__bentoLightboxBound = true
+
+    document.addEventListener('click', (event) => {
+      const target = event.target
+      if (!(target instanceof Element)) {
+        return
+      }
+
+      const previewButton = target.closest('.image-preview-button')
+      if (previewButton) {
+        const dialog = getDialog()
+        if (!dialog) {
+          return
+        }
+
+        const container = previewButton.closest('.image-list-container')
+        const { items, getIndexOf } = collectContainerImages(container, previewButton)
+        if (items.length === 0) {
+          return
+        }
+
+        event.preventDefault()
+        state.items = items
+        state.index = getIndexOf(previewButton)
+        dialog.dataset.single = items.length <= 1 ? 'true' : 'false'
+
+        buildThumbnails(dialog)
+        renderCurrentImage(dialog)
+
+        if (!dialog.open) {
+          dialog.showModal()
+        }
+        return
+      }
+
+      const dialog = getDialog()
+      if (!dialog?.open) {
+        return
+      }
+
+      if (target.closest('.bento-lightbox__close')) {
+        dialog.close()
+        return
+      }
+
+      if (target.closest('.bento-lightbox__nav--prev')) {
+        stepLightbox(-1)
+        return
+      }
+
+      if (target.closest('.bento-lightbox__nav--next')) {
+        stepLightbox(1)
+        return
+      }
+
+      const thumb = target.closest('.bento-lightbox__thumb')
+      if (thumb instanceof HTMLElement && thumb.dataset.index !== undefined) {
+        const idx = Number.parseInt(thumb.dataset.index, 10)
+        if (Number.isFinite(idx)) {
+          jumpToIndex(idx)
+        }
+        return
+      }
+
+      const stage = dialog.querySelector('.bento-lightbox__stage')
+      const figure = dialog.querySelector('.bento-lightbox__figure')
+      if (target === dialog || target === stage || target === figure) {
+        dialog.close()
+      }
+    })
+
+    document.addEventListener('keydown', (event) => {
+      const dialog = getDialog()
+      if (!dialog?.open || state.items.length <= 1) {
+        return
+      }
+
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault()
+        stepLightbox(-1)
+        return
+      }
+      if (event.key === 'ArrowRight') {
+        event.preventDefault()
+        stepLightbox(1)
+      }
+    })
+
+    document.addEventListener(
+      'touchstart',
+      (event) => {
+        const dialog = getDialog()
+        if (!dialog?.open || state.items.length <= 1 || event.touches.length !== 1) {
+          state.touchStartX = null
+          state.touchStartY = null
+          state.touchIgnored = true
+          return
+        }
+
+        const target = event.target
+        state.touchIgnored = target instanceof Element && Boolean(target.closest('.bento-lightbox__dock'))
+        const touch = event.touches[0]
+        state.touchStartX = touch?.clientX ?? null
+        state.touchStartY = touch?.clientY ?? null
+      },
+      { passive: true },
+    )
+
+    document.addEventListener(
+      'touchend',
+      (event) => {
+        const dialog = getDialog()
+        if (!dialog?.open || state.touchIgnored || state.touchStartX === null || state.touchStartY === null) {
+          state.touchStartX = null
+          state.touchStartY = null
+          return
+        }
+
+        const touch = event.changedTouches[0]
+        if (!touch) {
+          return
+        }
+
+        const dx = touch.clientX - state.touchStartX
+        const dy = touch.clientY - state.touchStartY
+        state.touchStartX = null
+        state.touchStartY = null
+
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+          stepLightbox(dx < 0 ? 1 : -1)
+        }
+      },
+      { passive: true },
+    )
+  }
+</script>
+
+<style is:global>
+  .bento-lightbox {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    background: transparent;
+    color: #fff;
+    overflow: hidden;
+  }
+
+  .bento-lightbox::backdrop {
+    background: rgba(9, 9, 11, 0.88);
+    backdrop-filter: blur(18px);
+  }
+
+  .bento-lightbox[open] {
+    display: grid;
+    place-items: center;
+  }
+
+  .bento-lightbox__stage {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    padding: 20px;
+    box-sizing: border-box;
+  }
+
+  .bento-lightbox__figure {
+    margin: 0;
+    display: grid;
+    place-items: center;
+    max-width: 100%;
+    max-height: 100%;
+  }
+
+  .bento-lightbox__img {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: min(calc(100vw - 144px), 1400px);
+    max-height: calc(100dvh - 144px);
+    object-fit: contain;
+    border-radius: 16px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    user-select: none;
+  }
+
+  .bento-lightbox__close,
+  .bento-lightbox__nav {
+    position: fixed;
+    z-index: 20;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+    background: rgba(24, 24, 28, 0.72);
+    color: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(12px);
+    cursor: pointer;
+    transition:
+      background-color 160ms ease,
+      border-color 160ms ease,
+      transform 160ms ease,
+      color 160ms ease;
+  }
+
+  .bento-lightbox__close {
+    top: max(18px, env(safe-area-inset-top));
+    right: max(18px, env(safe-area-inset-right));
+    width: 42px;
+    height: 42px;
+    font-size: 24px;
+    line-height: 1;
+  }
+
+  .bento-lightbox__nav {
+    top: 50%;
+    transform: translateY(-50%);
+    width: 48px;
+    height: 48px;
+  }
+
+  .bento-lightbox__nav--prev {
+    left: max(18px, env(safe-area-inset-left));
+  }
+
+  .bento-lightbox__nav--next {
+    right: max(18px, env(safe-area-inset-right));
+  }
+
+  .bento-lightbox__close:hover,
+  .bento-lightbox__nav:hover {
+    background: rgba(44, 44, 52, 0.88);
+    border-color: rgba(255, 255, 255, 0.34);
+    color: #fff;
+  }
+
+  .bento-lightbox__nav:active {
+    transform: translateY(-50%) scale(0.95);
+  }
+
+  .bento-lightbox__close:focus-visible,
+  .bento-lightbox__nav:focus-visible,
+  .bento-lightbox__thumb:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+  }
+
+  .bento-lightbox__dock {
+    position: fixed;
+    left: max(18px, env(safe-area-inset-left));
+    bottom: max(18px, env(safe-area-inset-bottom));
+    z-index: 20;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    max-width: min(560px, calc(100vw - 36px));
+    padding: 8px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 18px;
+    background: rgba(20, 20, 24, 0.8);
+    backdrop-filter: blur(16px);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  }
+
+  .bento-lightbox[data-single='true'] .bento-lightbox__nav,
+  .bento-lightbox[data-single='true'] .bento-lightbox__dock {
+    display: none;
+  }
+
+  .bento-lightbox__counter {
+    padding: 0 4px;
+    color: rgba(255, 255, 255, 0.82);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .bento-lightbox__thumbs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .bento-lightbox__thumbs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .bento-lightbox__thumb {
+    flex: 0 0 auto;
+    width: 42px;
+    height: 52px;
+    padding: 0;
+    overflow: hidden;
+    border: 2px solid transparent;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.08);
+    opacity: 0.52;
+    cursor: pointer;
+    transition:
+      opacity 160ms ease,
+      border-color 160ms ease,
+      transform 160ms ease;
+  }
+
+  .bento-lightbox__thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 20%;
+  }
+
+  .bento-lightbox__thumb:hover {
+    opacity: 0.85;
+  }
+
+  .bento-lightbox__thumb.is-active {
+    opacity: 1;
+    border-color: #fff;
+    transform: translateY(-1px);
+  }
+
+  @media (max-width: 40rem) {
+    .bento-lightbox__stage {
+      padding: 12px;
+    }
+
+    .bento-lightbox__img {
+      max-width: calc(100vw - 24px);
+      max-height: calc(100dvh - 150px);
+      border-radius: 12px;
+    }
+
+    .bento-lightbox__nav {
+      width: 40px;
+      height: 40px;
+    }
+
+    .bento-lightbox__nav--prev {
+      left: max(10px, env(safe-area-inset-left));
+    }
+
+    .bento-lightbox__nav--next {
+      right: max(10px, env(safe-area-inset-right));
+    }
+
+    .bento-lightbox__close {
+      top: max(12px, env(safe-area-inset-top));
+      right: max(12px, env(safe-area-inset-right));
+      width: 38px;
+      height: 38px;
+    }
+
+    .bento-lightbox__dock {
+      left: max(12px, env(safe-area-inset-left));
+      bottom: max(12px, env(safe-area-inset-bottom));
+      max-width: calc(100vw - 24px);
+      padding: 6px 8px;
+      border-radius: 15px;
+    }
+
+    .bento-lightbox__thumb {
+      width: 36px;
+      height: 44px;
+      border-radius: 7px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bento-lightbox__close,
+    .bento-lightbox__nav,
+    .bento-lightbox__thumb {
+      transition: none;
+    }
+  }
+</style>

@@ -4,6 +4,7 @@ import '../styles/bento.css'
 import { SEO } from 'astro-seo'
 import { ClientRouter } from 'astro:transitions'
 import BackToTop from '../components/BackToTop.astro'
+import BentoLightbox from '../components/BentoLightbox.astro'
 import SiteHeader from '../components/SiteHeader.astro'
 import SiteNavigation from '../components/SiteNavigation.astro'
 import SiteFooter from '../components/SiteFooter.astro'
@@ -86,6 +87,7 @@ const skipLinkText = 'Skip to main content'
     </main>
     <SiteFooter />
     <BackToTop />
+    <BentoLightbox />
     <Fragment set:html={FOOTER_INJECT} />
   </body>
 </html>
