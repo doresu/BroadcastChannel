@@ -55,6 +55,7 @@
     touchStartX: number | null
     touchStartY: number | null
     touchIgnored: boolean
+    closeTimer: number | null
   }
 
   const state: LightboxState = {
@@ -63,6 +64,11 @@
     touchStartX: null,
     touchStartY: null,
     touchIgnored: false,
+    closeTimer: null,
+  }
+
+  function prefersReducedMotion(): boolean {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches
   }
 
   function getDialog(): HTMLDialogElement | null {
@@ -70,7 +76,62 @@
     return element instanceof HTMLDialogElement ? element : null
   }
 
-  function renderCurrentImage(dialog: HTMLDialogElement): void {
+  function openLightbox(dialog: HTMLDialogElement): void {
+    if (state.closeTimer !== null) {
+      window.clearTimeout(state.closeTimer)
+      state.closeTimer = null
+    }
+
+    if (prefersReducedMotion()) {
+      dialog.dataset.state = 'open'
+      if (!dialog.open) {
+        dialog.showModal()
+      }
+      return
+    }
+
+    dialog.dataset.state = 'opening'
+    if (!dialog.open) {
+      dialog.showModal()
+    }
+    void dialog.offsetWidth
+    window.requestAnimationFrame(() => {
+      if (dialog.open && dialog.dataset.state === 'opening') {
+        dialog.dataset.state = 'open'
+      }
+    })
+  }
+
+  function closeLightbox(dialog: HTMLDialogElement): void {
+    if (!dialog.open) {
+      return
+    }
+
+    if (prefersReducedMotion()) {
+      if (state.closeTimer !== null) {
+        window.clearTimeout(state.closeTimer)
+        state.closeTimer = null
+      }
+      delete dialog.dataset.state
+      dialog.close()
+      return
+    }
+
+    if (dialog.dataset.state === 'closing') {
+      return
+    }
+
+    dialog.dataset.state = 'closing'
+    state.closeTimer = window.setTimeout(() => {
+      state.closeTimer = null
+      if (dialog.open) {
+        dialog.close()
+      }
+      delete dialog.dataset.state
+    }, 210)
+  }
+
+  function renderCurrentImage(dialog: HTMLDialogElement, animateSwap = false): void {
     const current = state.items[state.index]
     if (!current) {
       return
@@ -80,6 +141,11 @@
     if (mainImg instanceof HTMLImageElement) {
       mainImg.src = current.src
       mainImg.alt = current.alt
+      if (animateSwap && !prefersReducedMotion()) {
+        mainImg.classList.remove('is-switching')
+        void mainImg.offsetWidth
+        mainImg.classList.add('is-switching')
+      }
     }
 
     const counter = dialog.querySelector('.bento-lightbox__counter')
@@ -145,7 +211,7 @@
     }
 
     state.index = wrapLightboxIndex(state.index + delta, state.items.length)
-    renderCurrentImage(dialog)
+    renderCurrentImage(dialog, true)
   }
 
   function jumpToIndex(nextIndex: number): void {
@@ -155,7 +221,7 @@
     }
 
     state.index = wrapLightboxIndex(nextIndex, state.items.length)
-    renderCurrentImage(dialog)
+    renderCurrentImage(dialog, true)
   }
 
   const globalState = globalThis as typeof globalThis & { __bentoLightboxBound?: boolean }
@@ -188,11 +254,8 @@
         dialog.dataset.single = items.length <= 1 ? 'true' : 'false'
 
         buildThumbnails(dialog)
-        renderCurrentImage(dialog)
-
-        if (!dialog.open) {
-          dialog.showModal()
-        }
+        renderCurrentImage(dialog, false)
+        openLightbox(dialog)
         return
       }
 
@@ -202,7 +265,7 @@
       }
 
       if (target.closest('.bento-lightbox__close')) {
-        dialog.close()
+        closeLightbox(dialog)
         return
       }
 
@@ -228,9 +291,21 @@
       const stage = dialog.querySelector('.bento-lightbox__stage')
       const figure = dialog.querySelector('.bento-lightbox__figure')
       if (target === dialog || target === stage || target === figure) {
-        dialog.close()
+        closeLightbox(dialog)
       }
     })
+
+    document.addEventListener(
+      'cancel',
+      (event) => {
+        const dialog = getDialog()
+        if (dialog && event.target === dialog) {
+          event.preventDefault()
+          closeLightbox(dialog)
+        }
+      },
+      true,
+    )
 
     document.addEventListener('keydown', (event) => {
       const dialog = getDialog()
@@ -315,6 +390,17 @@
   .bento-lightbox::backdrop {
     background: rgba(9, 9, 11, 0.88);
     backdrop-filter: blur(18px);
+    opacity: 0;
+    transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .bento-lightbox[data-state='open']::backdrop {
+    opacity: 1;
+  }
+
+  .bento-lightbox[data-state='closing']::backdrop {
+    opacity: 0;
+    transition: opacity 190ms cubic-bezier(0.4, 0, 1, 1);
   }
 
   .bento-lightbox[open] {
@@ -350,6 +436,41 @@
     border-radius: 16px;
     box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
     user-select: none;
+    opacity: 0;
+    transform: scale(0.92) translateY(10px);
+    transition:
+      opacity 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: opacity, transform;
+  }
+
+  .bento-lightbox[data-state='open'] .bento-lightbox__img {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+
+  .bento-lightbox[data-state='closing'] .bento-lightbox__img {
+    opacity: 0;
+    transform: scale(0.94) translateY(8px);
+    transition:
+      opacity 180ms cubic-bezier(0.4, 0, 1, 1),
+      transform 190ms cubic-bezier(0.4, 0, 1, 1);
+  }
+
+  .bento-lightbox__img.is-switching {
+    animation: bento-lightbox-swap 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @keyframes bento-lightbox-swap {
+    from {
+      opacity: 0.45;
+      transform: scale(0.982);
+    }
+
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
   }
 
   .bento-lightbox__close,
@@ -366,10 +487,12 @@
     color: rgba(255, 255, 255, 0.92);
     backdrop-filter: blur(12px);
     cursor: pointer;
+    opacity: 0;
     transition:
+      opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
       background-color 160ms ease,
       border-color 160ms ease,
-      transform 160ms ease,
       color 160ms ease;
   }
 
@@ -380,6 +503,7 @@
     height: 42px;
     font-size: 24px;
     line-height: 1;
+    transform: scale(0.88);
   }
 
   .bento-lightbox__nav {
@@ -391,10 +515,30 @@
 
   .bento-lightbox__nav--prev {
     left: max(18px, env(safe-area-inset-left));
+    transform: translateY(-50%) translateX(-10px);
   }
 
   .bento-lightbox__nav--next {
     right: max(18px, env(safe-area-inset-right));
+    transform: translateY(-50%) translateX(10px);
+  }
+
+  .bento-lightbox[data-state='open'] .bento-lightbox__close {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .bento-lightbox[data-state='open'] .bento-lightbox__nav {
+    opacity: 1;
+    transform: translateY(-50%) translateX(0);
+  }
+
+  .bento-lightbox[data-state='closing'] .bento-lightbox__close,
+  .bento-lightbox[data-state='closing'] .bento-lightbox__nav {
+    opacity: 0;
+    transition:
+      opacity 170ms cubic-bezier(0.4, 0, 1, 1),
+      transform 170ms cubic-bezier(0.4, 0, 1, 1);
   }
 
   .bento-lightbox__close:hover,
@@ -404,7 +548,7 @@
     color: #fff;
   }
 
-  .bento-lightbox__nav:active {
+  .bento-lightbox[data-state='open'] .bento-lightbox__nav:active {
     transform: translateY(-50%) scale(0.95);
   }
 
@@ -430,6 +574,24 @@
     background: rgba(20, 20, 24, 0.8);
     backdrop-filter: blur(16px);
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+    transition:
+      opacity 240ms cubic-bezier(0.22, 1, 0.36, 1) 40ms,
+      transform 260ms cubic-bezier(0.22, 1, 0.36, 1) 40ms;
+  }
+
+  .bento-lightbox[data-state='open'] .bento-lightbox__dock {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  .bento-lightbox[data-state='closing'] .bento-lightbox__dock {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+    transition:
+      opacity 170ms cubic-bezier(0.4, 0, 1, 1) 0ms,
+      transform 170ms cubic-bezier(0.4, 0, 1, 1) 0ms;
   }
 
   .bento-lightbox[data-single='true'] .bento-lightbox__nav,
@@ -540,10 +702,26 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .bento-lightbox::backdrop,
+    .bento-lightbox__img,
     .bento-lightbox__close,
     .bento-lightbox__nav,
+    .bento-lightbox__dock,
     .bento-lightbox__thumb {
       transition: none;
+      animation: none;
+    }
+
+    .bento-lightbox__img,
+    .bento-lightbox__close,
+    .bento-lightbox__dock {
+      opacity: 1;
+      transform: none;
+    }
+
+    .bento-lightbox__nav {
+      opacity: 1;
+      transform: translateY(-50%);
     }
   }
 </style>
